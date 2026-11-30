@@ -37,10 +37,19 @@ export function CabinPage() {
       .slice(0, 8);
   }, [query, manifest.seats, info]);
 
-  const scrollToSeat = useCallback((id: string) => {
-    const el = mapRef.current?.querySelector<HTMLElement>(`[data-seat="${id}"]`);
-    el?.scrollIntoView({ block: 'center', inline: 'center', behavior: 'smooth' });
+  // Scroll only the map container so the page, toolbar and panel stay where they are.
+  const scrollMapTo = useCallback((el: HTMLElement | null | undefined, align: 'center' | 'start') => {
+    const box = mapRef.current;
+    if (!box || !el) return;
+    const offset = el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
+    const top = align === 'center' ? offset - box.clientHeight / 2 + el.offsetHeight / 2 : offset - 8;
+    box.scrollTo({ top: Math.max(0, top) });
   }, []);
+
+  const scrollToSeat = useCallback(
+    (id: string) => scrollMapTo(mapRef.current?.querySelector<HTMLElement>(`[data-seat="${id}"]`), 'center'),
+    [scrollMapTo],
+  );
 
   // When arriving from another screen with a seat selected, bring it into view.
   useEffect(() => {
@@ -106,7 +115,7 @@ export function CabinPage() {
               key={z.id}
               type="button"
               className="btn btn-sm"
-              onClick={() => document.getElementById(`zone-${z.id}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' })}
+              onClick={() => scrollMapTo(document.getElementById(`zone-${z.id}`), 'start')}
             >
               {z.label}
             </button>

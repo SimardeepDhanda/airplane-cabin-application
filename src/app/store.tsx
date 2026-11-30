@@ -53,8 +53,8 @@ export function StoreProvider({ children, repo }: { children: ReactNode; repo?: 
 
   const notify = useCallback((text: string, tone: Toast['tone'] = 'ok') => {
     const id = ++toastId.current;
-    setToasts((t) => [...t.slice(-2), { id, text, tone }]);
-    window.setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), tone === 'error' ? 6000 : 2600);
+    setToasts((t) => [...t.slice(-1), { id, text, tone }]);
+    window.setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), tone === 'error' ? 5000 : 2000);
   }, []);
   const dismissToast = useCallback((id: number) => setToasts((t) => t.filter((x) => x.id !== id)), []);
 

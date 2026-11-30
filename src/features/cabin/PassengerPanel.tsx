@@ -96,7 +96,7 @@ function PassengerDetails({ seatId, info, itemLabel }: { seatId: string; info: S
                   <button
                     key={m.id}
                     type="button"
-                    className="btn"
+                    className="btn btn-order"
                     disabled={avail < 1}
                     onClick={() => run((s, c) => placeOrder(s, manifest, seatId, m.id, c), `${seatId}: ${m.label}`)}
                   >
