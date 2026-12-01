@@ -4,16 +4,17 @@ import { ConfirmModal, Modal } from '../components/Modal';
 import { checkProgress } from '../domain/checks';
 import { advancePhase, nextPhase, PHASES } from '../domain/flight';
 import { mealProgress } from '../domain/inventory';
+import type { Phase } from '../domain/types';
 import { outstandingWork } from '../domain/report';
 import { useNav } from './nav';
 import { useOfflineReadiness, useOnline } from './pwa';
 import { useOps } from './store';
 
 export function Header() {
-  const { state, manifest, theme, setTheme, dbReady } = useOps();
+  const { state, theme, setTheme, dbReady } = useOps();
   const online = useOnline();
   const readiness = useOfflineReadiness(dbReady);
-  const meals = mealProgress(state, manifest);
+  const meals = mealProgress(state);
   const checks = checkProgress(state);
   const openReq = state.requests.filter((r) => r.status !== 'resolved').length;
   const f = state.flight;
@@ -47,9 +48,9 @@ export function Header() {
         </div>
       </div>
       <div className="header-bottom">
-        <PhaseControl />
+        <PhaseSteps />
         <div className="progress-chips" aria-label="Cabin progress">
-          <span className="chip"><Icon name="meal" size={15} /> Meals {meals.served}/{meals.passengers}</span>
+          <span className="chip"><Icon name="star" size={15} /> Special meals {meals.specialServed}/{meals.specialTotal}</span>
           <span className="chip"><Icon name="bell" size={15} /> {openReq} open request{openReq === 1 ? '' : 's'}</span>
           <span className="chip"><Icon name="check" size={15} /> Checks {checks.resolved}/{checks.total}</span>
         </div>
@@ -76,7 +77,46 @@ function ConnectionStatus({ online, readiness }: { online: boolean; readiness: R
   );
 }
 
-function PhaseControl() {
+const PHASE_MESSAGE: Record<Phase, { title: string; text: string }> = {
+  preflight: {
+    title: 'Preflight',
+    text: 'No passengers on board yet. Finish cabin checks and confirm catering, then start boarding.',
+  },
+  boarding: {
+    title: 'Boarding',
+    text: 'Passengers are boarding. Service requests are open. Meal service starts once in flight.',
+  },
+  in_flight: {
+    title: 'In flight',
+    text: 'Meal and drink service is open.',
+  },
+  post_flight: {
+    title: 'Flight complete',
+    text: 'Records are read-only. Review and export the summary.',
+  },
+};
+
+function PhaseSteps() {
+  const { state } = useOps();
+  const phase = state.flight.phase;
+  const idx = PHASES.findIndex((x) => x.id === phase);
+  return (
+    <ol className="phase-steps" aria-label="Flight phase">
+      {PHASES.map((p, i) => {
+        const status = i < idx ? 'done' : i === idx ? 'current' : 'todo';
+        return (
+          <li key={p.id} className={`phase-step ${status}`} aria-current={status === 'current' ? 'step' : undefined}>
+            {status === 'done' && <Icon name="check" size={13} />}
+            {p.label}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+/** Prominent banner saying which phase the flight is in and what that allows. */
+export function PhaseBanner() {
   const { state, manifest, run } = useOps();
   const { setTab } = useNav();
   const [open, setOpen] = useState(false);
@@ -85,23 +125,16 @@ function PhaseControl() {
   const current = PHASES.find((p) => p.id === phase)!;
   const finishing = next === 'post_flight';
   const outstanding = finishing ? outstandingWork(state, manifest) : [];
+  const checks = checkProgress(state);
 
   return (
-    <div className="phase">
-      <ol className="phase-steps" aria-label="Flight phase">
-        {PHASES.map((p, i) => {
-          const idx = PHASES.findIndex((x) => x.id === phase);
-          const status = i < idx ? 'done' : i === idx ? 'current' : 'todo';
-          return (
-            <li key={p.id} className={`phase-step ${status}`} aria-current={status === 'current' ? 'step' : undefined}>
-              {status === 'done' && <Icon name="check" size={13} />}
-              {p.label}
-            </li>
-          );
-        })}
-      </ol>
+    <div className={`phase-banner phase-${phase}`} role="status" data-testid="phase-banner">
+      <div className="phase-banner-text">
+        <strong>{PHASE_MESSAGE[phase].title}</strong>
+        <span>{PHASE_MESSAGE[phase].text}</span>
+      </div>
       {next && (
-        <button type="button" className="btn btn-sm" onClick={() => setOpen(true)}>
+        <button type="button" className="btn btn-sm btn-primary" onClick={() => setOpen(true)}>
           {current.advanceLabel}
         </button>
       )}
@@ -115,7 +148,12 @@ function PhaseControl() {
             if (!err) setOpen(false);
           }}
         >
-          <p>All records are kept. Phases cannot be moved back.</p>
+          {phase === 'preflight' && checks.pending > 0 && (
+            <p className="warn-text"><Icon name="alert" size={16} /> {checks.pending} preflight check{checks.pending === 1 ? ' is' : 's are'} still pending.</p>
+          )}
+          {phase === 'preflight' && <p>Passengers can board and service requests open. Meal service starts once in flight.</p>}
+          {phase === 'boarding' && <p>Meal and drink service opens once in flight.</p>}
+          <p className="muted small">All records are kept. Phases cannot be moved back.</p>
         </ConfirmModal>
       )}
       {open && finishing && (

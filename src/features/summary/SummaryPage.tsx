@@ -69,9 +69,8 @@ export function SummaryPage() {
         <section className="card" aria-labelledby="rmeal-h">
           <h2 id="rmeal-h">Meal service</h2>
           <dl className="stats">
-            <div><dt>Served</dt><dd data-testid="report-served">{report.meals.served}/{report.meals.passengers}</dd></div>
-            <div><dt>Not served</dt><dd>{report.meals.passengers - report.meals.served}</dd></div>
-            <div><dt>Special meals served</dt><dd>{report.meals.specialServed}/{report.meals.specialTotal}</dd></div>
+            <div><dt>Main meals served</dt><dd data-testid="report-mains">{report.meals.mainsServed}</dd></div>
+            <div><dt>Special meals served</dt><dd data-testid="report-special">{report.meals.specialServed}/{report.meals.specialTotal}</dd></div>
           </dl>
           <ul className="plain-list small">
             {report.meals.servedByItem.filter((m) => m.served).map((m) => <li key={m.item}>{m.item}: {m.served} served</li>)}
@@ -84,9 +83,7 @@ export function SummaryPage() {
               </li>
             ))}
           </ul>
-          {report.meals.unservedSeats.length > 0 && report.meals.unservedSeats.length <= 40 && (
-            <p className="small">Not served: {report.meals.unservedSeats.join(', ')}</p>
-          )}
+          <p className="muted small">Main meals are galley counts; only special meals are recorded per passenger.</p>
         </section>
 
         <section className="card" aria-labelledby="rinv-h">
@@ -224,7 +221,7 @@ function exportCsv(report: ReturnType<typeof buildReport>) {
   const rows: (string | number)[][] = [['section', 'item', 'value']];
   rows.push(['flight', 'occupied', report.flight.occupied], ['flight', 'seats', report.flight.seats], ['flight', 'phase', report.flight.phase]);
   rows.push(['checks', 'complete', report.checks.complete], ['checks', 'issues', report.checks.issues], ['checks', 'pending', report.checks.pending]);
-  rows.push(['meals', 'served', report.meals.served], ['meals', 'not served', report.meals.passengers - report.meals.served]);
+  for (const m of report.meals.servedByItem) rows.push(['meals served', m.item, m.served]);
   rows.push(['meals', 'special served', report.meals.specialServed], ['meals', 'special total', report.meals.specialTotal]);
   for (const i of report.inventory) rows.push(['inventory remaining', i.label, i.onHand]);
   rows.push(['requests', 'created', report.requests.total], ['requests', 'resolved', report.requests.resolved]);

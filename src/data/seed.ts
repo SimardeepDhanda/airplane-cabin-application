@@ -37,6 +37,7 @@ export const SPECIAL_MEALS = [
 const EMPTY_SEATS: Record<CabinClass, number> = { business: 2, premium: 3, economy: 18 };
 
 /** Seats that must be occupied because seeded examples refer to them. */
+// Keep this list stable: changing it reshuffles the deterministic manifest for existing devices.
 const FORCED_OCCUPIED = ['2A', '3K', '7D', '22D', '24B', '31C', '36E', '41H', '47A'];
 /** Fixed demo preorders so the walkthrough is predictable. */
 const FORCED_PREORDERS: Record<string, string> = { '2A': 'sp-vgml', '22D': 'sp-hnml', '36E': 'sp-gfml' };
@@ -163,25 +164,15 @@ export function createSeedState(seededAt: string): OpsState {
     { id: 'supply-amenity', label: 'Amenity kit', category: 'supply', initialQty: 70, lowThreshold: 8, sort: 32 },
   ];
 
+  // Only special-meal preorders are tracked per passenger. Main meals are galley counts.
   const orders: MealOrder[] = manifest.passengers
     .filter((p) => p.preorderItemId)
     .map((p) => ({
       id: `order-${p.seatId}`, seatId: p.seatId, passengerId: p.id, itemId: p.preorderItemId!, preorder: true,
       status: 'ordered' as const, orderedAt: minutesBefore(seededAt, 45),
     }));
-  // A few business-class meal choices already taken during preflight.
-  const businessChoices: [string, string][] = [['3K', 'meal-chicken'], ['7D', 'meal-pasta']];
-  for (const [seatId, itemId] of businessChoices) {
-    const p = manifest.passengerBySeat.get(seatId)!;
-    if (p.preorderItemId) continue;
-    orders.push({ id: `order-${seatId}`, seatId, passengerId: p.id, itemId, preorder: false, status: 'ordered', orderedAt: minutesBefore(seededAt, 20) });
-  }
-
-  const requests: ServiceRequest[] = [
-    { id: 'req-seed-1', seatId: '31C', type: 'blanket', note: '', status: 'open', flagged: false, createdAt: minutesBefore(seededAt, 6) },
-    { id: 'req-seed-2', seatId: '22D', type: 'water', note: 'Two bottles', status: 'in_progress', assignee: 'L. Chen', flagged: false, createdAt: minutesBefore(seededAt, 9), startedAt: minutesBefore(seededAt, 4) },
-    { id: 'req-seed-3', seatId: '41H', type: 'headset', note: 'Left earpiece not working', status: 'open', flagged: true, createdAt: minutesBefore(seededAt, 3) },
-  ];
+  // Preflight: nobody has boarded, so there are no service requests yet.
+  const requests: ServiceRequest[] = [];
 
   const logs: CabinLog[] = [
     { id: 'log-seed-1', type: 'defect', locationKind: 'seat', location: '24B', description: 'Seat-back screen unresponsive', status: 'open', createdAt: minutesBefore(seededAt, 15) },

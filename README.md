@@ -4,7 +4,9 @@ An offline-first cabin crew workspace for an iPad. Cabin crew can review passeng
 
 > **Demo only.** AB218 is a fictional flight with synthetic passengers. AeroCabin is an independent portfolio prototype. It is not affiliated with any airline and is not approved for real flight operations. Please don't enter real passenger or confidential information.
 
-![Cabin map with passenger panel](docs/screenshots/cabin-light.png)
+![Cabin map in flight with passenger panel](docs/screenshots/cabin-light.png)
+
+![Preflight banner: no passengers on board yet](docs/screenshots/preflight.png)
 
 ## The problem
 
@@ -13,10 +15,10 @@ Cabin crew still juggle paper manifests, galley sheets and verbal handovers. Sev
 ## Features
 
 - **Cabin map.** Illustrative Boeing 787-9 layout: business 1-2-1, premium economy 2-3-2 and economy 3-3-3, 283 seats and 260 passengers. Galleys, lavatories and doors are marked. Tap a seat to see the passenger, their meal and open requests. Search by seat or name, filter to outstanding meals, special meals or open requests, and jump between sections. Status is shown with icons and labels as well as colour.
-- **Meal service and galley.** Take or change orders, mark meals served, and correct a mistaken serve with a reason. Galley stock shows loaded, adjusted, used, on hand, reserved and available. Special-meal preorders are reserved for their passengers. Drinks and supplies can be issued, and stock can be adjusted with a reason. Low and out-of-stock items are flagged.
+- **Meal service and galley.** Only special-meal preorders are tracked per passenger. Each one is reserved for its passenger, marked served from the seat, and can be corrected with a reason. Main meals, drinks and supplies are recorded as galley counts ("Record served: 30 chicken"), so crew don't log every tray. A mistaken count can be undone. Galley stock shows loaded, adjusted, used, on hand, reserved and available. Stock can be adjusted with a reason, and low or out-of-stock items are flagged.
 - **Service requests.** Create requests from the map or the queue. Assign them to crew, flag them for attention, start them and resolve them. Open counts appear on each seat. Mean time to resolution is calculated from recorded timestamps.
 - **Checks and logs.** An eight-item illustrative preflight checklist. Each item can be complete or have an issue noted, optionally with a linked defect. There is also a defect and operational-note log with resolution notes.
-- **Flight lifecycle.** Preflight, Boarding, In flight and Post-flight. Before the flight is completed, the app lists outstanding work. Records are kept at every phase and become read-only once the flight is complete.
+- **Flight lifecycle.** Preflight, Boarding, In flight and Post-flight, shown in a coloured banner under the tabs that says what the phase allows and has the button for the next step. The phase controls what crew can do. In preflight nobody is on board, so only checks, logs and stock corrections are possible. Boarding opens service requests and drink/supply issues. Meal service opens in flight. The app warns about pending checks before boarding and lists outstanding work before the flight is completed. Records are kept at every phase and become read-only once the flight is complete.
 - **Summary.** A live preview, then a final post-flight report built entirely from local records. It includes a crew handover note, a print-friendly layout, and JSON and CSV export.
 - **Light and dark themes**, saved on the device. Touch targets are at least 44 px, and keyboard focus is clearly visible.
 - **Demo reset.** It asks for confirmation, then restores the original scenario.
@@ -36,10 +38,10 @@ React UI  ──►  domain/ (pure rules, return change sets)  ──►  data/r
 Service worker (Workbox) precaches the app shell, icons and the bundled demo data.
 ```
 
-- **Persistence.** All operational records live in IndexedDB through Dexie. This covers the flight phase, orders, inventory usage, adjustments, requests, checks, logs, the handover note and the theme. React holds view state only.
-- **Atomic writes.** Each action, such as marking a meal served (order plus usage record), is one IndexedDB transaction. The UI updates only after the commit succeeds. Failures show an error and leave the form input in place.
-- **Derived numbers.** No counters are stored. On hand is loaded plus adjustments minus consumption. Available is on hand minus holds from unserved orders. An order holds a unit, and serving turns that hold into one consumed unit, so nothing is counted twice. All business rules live in `src/domain/` and are unit tested.
-- **Seeding.** The demo flight is generated deterministically from the layout. It is written once, only when no database exists, so an ordinary reload never resets data. Seeded timestamps are fixed offsets from the moment of seeding, so response times stay realistic.
+- **Persistence.** All operational records live in IndexedDB through Dexie. This covers the flight phase, special-meal orders, inventory usage, adjustments, requests, checks, logs, the handover note and the theme. React holds view state only.
+- **Atomic writes.** Each action, such as marking a special meal served (order plus usage record), is one IndexedDB transaction. The UI updates only after the commit succeeds. Failures show an error and leave the form input in place.
+- **Derived numbers.** No counters are stored. On hand is loaded plus adjustments minus consumption. Available is on hand minus holds from unserved special-meal preorders. A preorder holds a unit, and serving turns that hold into one consumed unit, so nothing is counted twice. All business rules live in `src/domain/` and are unit tested.
+- **Seeding.** The demo flight is generated deterministically from the layout. It is written once, only when no database exists, so an ordinary reload never resets data. Schema changes use Dexie upgrades that keep existing records (v2 converted old per-seat main-meal orders into galley counts). Seeded timestamps are fixed offsets from the moment of seeding, so response times stay realistic.
 - **Offline readiness.** The header shows the browser's connection state. It says **Offline ready** only after three things are verified: a service worker controls the page, the app shell is in the cache, and local data has loaded.
 - **No external requests.** System fonts, inline SVG icons and bundled data mean the app needs no network after install. The offline browser test checks this.
 
@@ -71,8 +73,8 @@ Before the first browser test run, install a browser with `npx playwright instal
 
 ### Tests
 
-- **Unit (34 tests).** Manifest integrity (unique seats, counts from the layout, no duplicate passengers). Meal holds, changes, serving once, duplicate and empty-seat rejection, protected preorders, corrections, and adjustments that cannot go negative or break holds. Request transitions and metrics. Checks, logs, lifecycle and report values. IndexedDB seeding once, reload persistence, atomic commits and reset.
-- **Browser (9 tests, iPad landscape 1180×820 and portrait 820×1180).** A full cabin-to-service-to-summary workflow including completing the flight. Search and filters. Correction and stock adjustment. Persistence, theme and reset. Offline reload after the first online visit, offline edits surviving reload and reopen, and no external requests. Touch-target size and keyboard selection.
+- **Unit (36 tests).** Manifest integrity and stability (unique seats, counts from the layout, no duplicate passengers). Special-meal holds, serving once, duplicate and empty-seat rejection, corrections. Galley counts and undo. Adjustments that cannot go negative or break holds. Phase rules: no requests before boarding, no meals before the flight is in the air, nothing after completion. Request transitions and metrics. Checks, logs, lifecycle and report values. IndexedDB seeding once, reload persistence, atomic commits, reset, and the v1 to v2 schema migration.
+- **Browser (10 tests, iPad landscape 1180×820 and portrait 820×1180).** Preflight banner and blocked service. A full preflight-to-boarding-to-in-flight-to-summary workflow including completing the flight. Search and filters. Correction and stock adjustment. Persistence, theme and reset. Offline reload after the first online visit, offline edits surviving reload and reopen, and no external requests. Touch-target size and keyboard selection.
 
 ## Deploy (Vercel)
 
@@ -92,6 +94,7 @@ The repo includes `vercel.json`. To deploy, import the GitHub repo at [vercel.co
 - Automated tests run in Chromium. The installed Home Screen app on a real iPad (Safari/WebKit, airplane mode) still needs a manual check.
 - The seat layout, catering quantities and checklist are illustrative. They are not an airline configuration or procedure. Special meals are labels only, with no allergy or dietary guarantees.
 - The demo covers one flight, one pooled galley and one main meal service.
+- Deviation from the original brief: main meals are not tracked per passenger (crew found per-tray logging impractical); only special meals are. The demo also starts with no service requests because nobody has boarded in preflight.
 
 ## Future synchronization (design only, not implemented)
 

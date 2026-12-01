@@ -10,14 +10,14 @@ export interface OutstandingItem {
 }
 
 /** Work that is still open. Used to warn before completing the flight; it is not a clearance decision. */
-export function outstandingWork(state: OpsState, manifest: Manifest): OutstandingItem[] {
+export function outstandingWork(state: OpsState, _manifest?: Manifest): OutstandingItem[] {
   const out: OutstandingItem[] = [];
   const checks = checkProgress(state);
   if (checks.pending) out.push({ area: 'checks', text: `${checks.pending} preflight check${checks.pending === 1 ? '' : 's'} pending` });
   if (checks.issues) out.push({ area: 'checks', text: `${checks.issues} check${checks.issues === 1 ? '' : 's'} with issues noted` });
-  const meals = mealProgress(state, manifest);
-  const unserved = meals.passengers - meals.served;
-  if (unserved) out.push({ area: 'meals', text: `${unserved} passenger${unserved === 1 ? '' : 's'} without a served meal` });
+  const meals = mealProgress(state);
+  const unserved = meals.specialTotal - meals.specialServed;
+  if (unserved) out.push({ area: 'meals', text: `${unserved} special meal${unserved === 1 ? '' : 's'} not served` });
   const req = requestMetrics(state);
   const openReq = req.open + req.inProgress;
   if (openReq) out.push({ area: 'requests', text: `${openReq} service request${openReq === 1 ? '' : 's'} not resolved` });
@@ -35,8 +35,6 @@ export function buildReport(state: OpsState, manifest: Manifest) {
     }),
   ) as Record<CabinClass, { label: string; seats: number; occupied: number }>;
 
-  const servedSeats = new Set(state.orders.filter((o) => o.status === 'served').map((o) => o.seatId));
-  const unservedSeats = manifest.passengers.map((p) => p.seatId).filter((s) => !servedSeats.has(s)).sort(compareSeatIds);
   const itemLabel = new Map(state.items.map((i) => [i.id, i.label]));
 
   const specialMeals = state.orders
@@ -44,9 +42,10 @@ export function buildReport(state: OpsState, manifest: Manifest) {
     .sort((a, b) => compareSeatIds(a.seatId, b.seatId))
     .map((o) => ({ seatId: o.seatId, item: itemLabel.get(o.itemId) ?? o.itemId, served: o.status === 'served' }));
 
+  // Main meals are galley counts; special meals are per-passenger records.
   const servedByItem = allStock(state)
     .filter((s) => s.item.category === 'meal' || s.item.category === 'special')
-    .map((s) => ({ item: s.item.label, served: state.orders.filter((o) => o.itemId === s.item.id && o.status === 'served').length }));
+    .map((s) => ({ item: s.item.label, category: s.item.category, served: s.used }));
 
   return {
     flight: {
@@ -64,9 +63,8 @@ export function buildReport(state: OpsState, manifest: Manifest) {
       outstanding: state.checks.filter((c) => c.status !== 'complete').sort((a, b) => a.sort - b.sort),
     },
     meals: {
-      ...mealProgress(state, manifest),
+      ...mealProgress(state),
       servedByItem,
-      unservedSeats,
       specialMeals,
     },
     inventory: allStock(state).map((s) => ({

@@ -103,8 +103,8 @@ export function CabinPage() {
             onChange={setFilter}
             options={[
               { id: 'all', label: 'All' },
-              { id: 'outstanding', label: 'Meal outstanding', count: counts.outstanding },
               { id: 'special', label: 'Special meals', count: counts.special },
+              { id: 'outstanding', label: 'Special not served', count: counts.outstanding },
               { id: 'requests', label: 'Open requests', count: counts.requests },
             ]}
           />

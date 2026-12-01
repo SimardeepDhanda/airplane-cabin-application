@@ -1,4 +1,5 @@
 import { put } from './changes';
+import { requirePhase } from './flight';
 import { fail, ok, type Result } from './result';
 import type { Changes, Ctx, Manifest, OpsState, RequestType, ServiceRequest } from './types';
 
@@ -14,11 +15,13 @@ export const REQUEST_TYPES: { id: RequestType; label: string }[] = [
 export const REQUEST_LABEL = Object.fromEntries(REQUEST_TYPES.map((t) => [t.id, t.label])) as Record<RequestType, string>;
 
 export function createRequest(
-  _state: OpsState,
+  state: OpsState,
   manifest: Manifest,
   input: { seatId: string; type: RequestType; note?: string; assignee?: string; flagged?: boolean },
   ctx: Ctx,
 ): Result<Changes> {
+  const phaseCheck = requirePhase(state, 'service');
+  if (!phaseCheck.ok) return phaseCheck;
   const seatId = input.seatId.trim().toUpperCase();
   if (!manifest.seatById.has(seatId)) return fail(`Seat ${seatId || '?'} does not exist.`);
   if (!manifest.passengerBySeat.has(seatId)) return fail(`Seat ${seatId} is empty.`);

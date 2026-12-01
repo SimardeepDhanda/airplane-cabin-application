@@ -3,8 +3,8 @@ import { useOps } from '../../app/store';
 import { Icon } from '../../components/Icon';
 import { Modal } from '../../components/Modal';
 import { Badge, EmptyState, formatTime } from '../../components/ui';
-import { isFlightClosed } from '../../domain/flight';
-import { cancelOrder, correctServed, placeOrder, serveMeal, stockLevel } from '../../domain/inventory';
+import { isFlightClosed, PHASE_RULES, phaseAllows } from '../../domain/flight';
+import { correctServed, serveMeal } from '../../domain/inventory';
 import { CABIN_LABEL } from '../../domain/layout';
 import { createRequest, REQUEST_LABEL, REQUEST_TYPES, resolveRequest, startRequest } from '../../domain/requests';
 import type { RequestType } from '../../domain/types';
@@ -56,7 +56,8 @@ function PassengerDetails({ seatId, info, itemLabel }: { seatId: string; info: S
   const [reason, setReason] = useState('');
   const [reqType, setReqType] = useState<RequestType | null>(null);
   const [reqNote, setReqNote] = useState('');
-  const mains = state.items.filter((i) => i.category === 'meal').sort((a, b) => a.sort - b.sort);
+  const mealsOpen = phaseAllows(state.flight.phase, 'meals');
+  const serviceOpen = phaseAllows(state.flight.phase, 'service');
 
   return (
     <div className="panel-body">
@@ -66,58 +67,39 @@ function PassengerDetails({ seatId, info, itemLabel }: { seatId: string; info: S
         {pax.assistance && <Badge tone="info" icon="person">{pax.assistance}</Badge>}
       </div>
 
-      <section className="panel-section" aria-labelledby="meal-h">
-        <h3 id="meal-h">Meal</h3>
-        {!order && <p className="muted">No order yet.</p>}
-        {order && order.status === 'ordered' && (
-          <p>
-            <Badge tone="warn" icon="meal">Ordered</Badge> {itemLabel(order.itemId)}
-            {order.preorder && <span className="muted small"> · preordered</span>}
-          </p>
-        )}
-        {order && order.status === 'served' && (
-          <p>
-            <Badge tone="ok" icon="check">Served {formatTime(order.servedAt)}</Badge> {itemLabel(order.itemId)}
-          </p>
-        )}
-        {!closed && (
-          <div className="action-row">
-            {order?.status === 'ordered' && (
-              <button type="button" className="btn btn-primary" onClick={() => run((s, c) => serveMeal(s, manifest, seatId, c), `Served ${seatId}`)}>
+      {info.special ? (
+        <section className="panel-section" aria-labelledby="meal-h">
+          <h3 id="meal-h">Special meal</h3>
+          {order?.status === 'served' ? (
+            <p>
+              <Badge tone="ok" icon="check">Served {formatTime(order.servedAt)}</Badge> {itemLabel(order.itemId)}
+            </p>
+          ) : (
+            <p>
+              <Badge tone="special" icon="star">Reserved</Badge> {order && itemLabel(order.itemId)}
+            </p>
+          )}
+          {!closed && order?.status === 'ordered' && (
+            mealsOpen ? (
+              <button type="button" className="btn btn-primary btn-block" onClick={() => run((s, c) => serveMeal(s, manifest, seatId, c), `Special meal served to ${seatId}`)}>
                 <Icon name="check" /> Mark served
               </button>
-            )}
-            {!info.special && order?.status !== 'served' &&
-              mains.map((m) => {
-                const avail = stockLevel(state, m.id).available;
-                const current = order?.itemId === m.id;
-                if (current) return null;
-                return (
-                  <button
-                    key={m.id}
-                    type="button"
-                    className="btn btn-order"
-                    disabled={avail < 1}
-                    onClick={() => run((s, c) => placeOrder(s, manifest, seatId, m.id, c), `${seatId}: ${m.label}`)}
-                  >
-                    {order ? 'Change to' : 'Order'} {m.label}
-                    <span className="muted small">{avail < 1 ? 'Out' : `${avail} left`}</span>
-                  </button>
-                );
-              })}
-            {order?.status === 'ordered' && !order.preorder && (
-              <button type="button" className="btn btn-ghost" onClick={() => run((s) => cancelOrder(s, seatId), 'Order cancelled')}>
-                Cancel order
-              </button>
-            )}
-            {order?.status === 'served' && (
-              <button type="button" className="btn btn-ghost" onClick={() => setCorrecting(true)}>
-                <Icon name="undo" /> Correct
-              </button>
-            )}
-          </div>
-        )}
-      </section>
+            ) : (
+              <p className="phase-note"><Icon name="alert" size={15} /> {PHASE_RULES.meals.blocked}</p>
+            )
+          )}
+          {!closed && order?.status === 'served' && (
+            <button type="button" className="btn btn-ghost" onClick={() => setCorrecting(true)}>
+              <Icon name="undo" /> Correct
+            </button>
+          )}
+        </section>
+      ) : (
+        <section className="panel-section" aria-labelledby="meal-h">
+          <h3 id="meal-h">Meal</h3>
+          <p className="muted small">Standard meal. Counted from the galley, not per seat.</p>
+        </section>
+      )}
 
       <section className="panel-section" aria-labelledby="req-h">
         <h3 id="req-h">Open requests</h3>
@@ -149,7 +131,8 @@ function PassengerDetails({ seatId, info, itemLabel }: { seatId: string; info: S
             </li>
           ))}
         </ul>
-        {!closed && (
+        {!closed && !serviceOpen && <p className="phase-note"><Icon name="alert" size={15} /> {PHASE_RULES.service.blocked}</p>}
+        {!closed && serviceOpen && (
           <>
             <div className="chip-picker" role="group" aria-label="New request type">
               {REQUEST_TYPES.map((t) => (
@@ -201,7 +184,7 @@ function PassengerDetails({ seatId, info, itemLabel }: { seatId: string; info: S
             </>
           }
         >
-          <p>The meal returns to stock and stays ordered for {seatId}.</p>
+          <p>The special meal returns to stock and stays reserved for {seatId}.</p>
           <label className="field">
             <span>Reason</span>
             <input autoFocus value={reason} maxLength={120} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Marked served by mistake" />

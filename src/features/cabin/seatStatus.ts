@@ -32,7 +32,7 @@ export type SeatFilter = 'all' | 'outstanding' | 'special' | 'requests';
 export function matchesFilter(info: SeatInfo, filter: SeatFilter): boolean {
   if (filter === 'all') return true;
   if (!info.passenger) return false;
-  if (filter === 'outstanding') return !info.served;
+  if (filter === 'outstanding') return info.special && !info.served;
   if (filter === 'special') return info.special;
   return info.openRequests.length > 0;
 }
@@ -41,9 +41,7 @@ export function describeSeat(seatId: string, info: SeatInfo, itemLabel: (id: str
   if (!info.passenger) return `Seat ${seatId}, empty`;
   const parts = [`Seat ${seatId}`, info.passenger.name];
   if (info.special) parts.push(`special meal ${itemLabel(info.passenger.preorderItemId!)}`);
-  if (info.served) parts.push('meal served');
-  else if (info.order) parts.push(`ordered ${itemLabel(info.order.itemId)}`);
-  else parts.push('no meal order');
+  if (info.special) parts.push(info.served ? 'special meal served' : 'special meal not served');
   if (info.openRequests.length) parts.push(`${info.openRequests.length} open request${info.openRequests.length > 1 ? 's' : ''}`);
   if (info.passenger.assistance) parts.push('assistance note');
   return parts.join(', ');

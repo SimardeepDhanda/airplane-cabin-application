@@ -35,6 +35,13 @@ describe('manifest', () => {
     expect(new Set(m.passengers.map((p) => p.name)).size).toBe(m.passengers.length);
   });
 
+  it('stays stable across releases (stored records refer to these seats)', () => {
+    expect(m.passengers).toHaveLength(260);
+    expect(m.passengerBySeat.get('2A')!.name).toBe('Kofi Tanaka');
+    expect(m.passengerBySeat.get('31C')!.name).toBe('Ximena Zhang');
+    expect(m.passengerBySeat.get('22D')!.preorderItemId).toBe('sp-hnml');
+  });
+
   it('is deterministic', () => {
     const again = buildManifest();
     expect(again.passengers).toEqual(m.passengers);

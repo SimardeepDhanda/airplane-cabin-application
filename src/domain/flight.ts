@@ -16,6 +16,23 @@ export function nextPhase(phase: Phase): Phase | null {
   return i >= 0 && i < PHASES.length - 1 ? PHASES[i + 1].id : null;
 }
 
+/** What the crew can do in each phase. Passengers are only on board from boarding onwards. */
+export type PhaseActivity = 'service' | 'meals';
+
+export const PHASE_RULES: Record<PhaseActivity, { phases: Phase[]; blocked: string }> = {
+  service: { phases: ['boarding', 'in_flight'], blocked: 'Passengers are not on board yet. Start boarding first.' },
+  meals: { phases: ['in_flight'], blocked: 'Meal service starts once the flight is in the air.' },
+};
+
+export function phaseAllows(phase: Phase, activity: PhaseActivity): boolean {
+  return PHASE_RULES[activity].phases.includes(phase);
+}
+
+export function requirePhase(state: OpsState, activity: PhaseActivity): Result<true> {
+  if (state.flight.phase === 'post_flight') return fail('Flight completed. Records are read-only.');
+  return phaseAllows(state.flight.phase, activity) ? ok(true) : fail(PHASE_RULES[activity].blocked);
+}
+
 export function isFlightClosed(state: OpsState): boolean {
   return state.flight.phase === 'post_flight';
 }

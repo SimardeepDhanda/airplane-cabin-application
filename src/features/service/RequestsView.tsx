@@ -4,7 +4,7 @@ import { useOps } from '../../app/store';
 import { Icon } from '../../components/Icon';
 import { Badge, EmptyState, formatTime, minutesAgo, Segmented } from '../../components/ui';
 import { CREW } from '../../data/seed';
-import { isFlightClosed } from '../../domain/flight';
+import { isFlightClosed, PHASE_RULES, phaseAllows } from '../../domain/flight';
 import { compareSeatIds } from '../../domain/layout';
 import {
   assignRequest, createRequest, REQUEST_LABEL, REQUEST_TYPES, requestMetrics, resolveRequest, startRequest, toggleFlag,
@@ -47,7 +47,9 @@ export function RequestsView() {
           />
         </div>
         {list.length === 0 ? (
-          <EmptyState title={filter === 'resolved' ? 'Nothing resolved yet' : 'No requests here'} />
+          <EmptyState title={filter === 'resolved' ? 'Nothing resolved yet' : 'No requests here'}>
+            {state.requests.length === 0 && !phaseAllows(state.flight.phase, 'service') ? 'Requests start once passengers board.' : undefined}
+          </EmptyState>
         ) : (
           <ul className="queue">
             {list.map((r) => {
@@ -100,7 +102,9 @@ export function RequestsView() {
         )}
       </section>
       <aside className="side-col">
-        {!closed && <NewRequestForm />}
+        {!closed && (phaseAllows(state.flight.phase, 'service') ? <NewRequestForm /> : (
+          <section className="card"><h2>New request</h2><p className="phase-note"><Icon name="alert" size={15} /> {PHASE_RULES.service.blocked}</p></section>
+        ))}
         <section className="card" aria-labelledby="metrics-h">
           <h2 id="metrics-h">Response</h2>
           <dl className="stats">

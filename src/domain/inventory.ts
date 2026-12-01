@@ -1,4 +1,5 @@
 import { merge, put } from './changes';
+import { requirePhase } from './flight';
 import { fail, ok, type Result } from './result';
 import type { Changes, Ctx, InventoryItem, Manifest, MealOrder, OpsState } from './types';
 
@@ -45,49 +46,17 @@ function requirePassenger(manifest: Manifest, seatId: string) {
   return ok(pax);
 }
 
-/** Records or changes an unserved standard meal order. The order holds one available unit. */
-export function placeOrder(state: OpsState, manifest: Manifest, seatId: string, itemId: string, ctx: Ctx): Result<Changes> {
-  const paxResult = requirePassenger(manifest, seatId);
-  if (!paxResult.ok) return paxResult;
-  const pax = paxResult.value;
-  const item = state.items.find((i) => i.id === itemId);
-  if (!item) return fail('Unknown meal option.');
-  if (item.category !== 'meal') {
-    return fail(item.category === 'special' ? 'Special meals are reserved for preorders.' : 'Only main meals can be ordered.');
-  }
-  if (pax.preorderItemId) return fail(`${seatId} has a preordered special meal.`);
-  const existing = orderForSeat(state, seatId);
-  if (existing?.status === 'served') return fail(`Meal already served to ${seatId}.`);
-  if (existing?.itemId === itemId) return fail('This meal is already ordered.');
-  // Releasing the previous hold (different item) does not change this item's availability.
-  if (stockLevel(state, itemId).available < 1) return fail(`${item.label} is out of stock.`);
-  const order: MealOrder = {
-    id: existing?.id ?? `order-${seatId}`,
-    seatId,
-    passengerId: pax.id,
-    itemId,
-    preorder: false,
-    status: 'ordered',
-    orderedAt: ctx.now,
-  };
-  return ok(put('orders', order));
-}
-
-/** Cancels an unserved ordinary order, releasing its hold. Preorders cannot be cancelled here. */
-export function cancelOrder(state: OpsState, seatId: string): Result<Changes> {
-  const existing = orderForSeat(state, seatId);
-  if (!existing) return fail('No meal order to cancel.');
-  if (existing.preorder) return fail('Preordered special meals stay reserved for the passenger.');
-  if (existing.status === 'served') return fail('Served meals need a correction, not a cancellation.');
-  return ok({ delete: { orders: [existing.id] } });
-}
-
-/** Marks the seat's order served: the hold becomes one consumed unit. */
+/**
+ * Marks a preordered special meal served: the hold becomes one consumed unit.
+ * Main meals are not tracked per passenger; they are recorded as galley counts with issueStock.
+ */
 export function serveMeal(state: OpsState, manifest: Manifest, seatId: string, ctx: Ctx): Result<Changes> {
   const paxResult = requirePassenger(manifest, seatId);
   if (!paxResult.ok) return paxResult;
+  const phaseCheck = requirePhase(state, 'meals');
+  if (!phaseCheck.ok) return phaseCheck;
   const order = orderForSeat(state, seatId);
-  if (!order) return fail(`No meal ordered for ${seatId}.`);
+  if (!order) return fail(`${seatId} has no special meal. Main meals are counted from the galley.`);
   if (order.status === 'served') return fail(`Meal already served to ${seatId}.`);
   const level = stockLevel(state, order.itemId);
   if (level.onHand < 1) return fail('No units on hand for this meal.');
@@ -135,11 +104,13 @@ export function adjustStock(state: OpsState, itemId: string, delta: number, reas
   return ok(put('adjustments', { id: ctx.id(), itemId, delta, reason: r, at: ctx.now }));
 }
 
-/** Records drinks or supplies issued from stock (no per-passenger order). */
+/** Records main meals, drinks or supplies handed out from the galley as a count (no per-passenger record). */
 export function issueStock(state: OpsState, itemId: string, qty: number, ctx: Ctx, seatId?: string): Result<Changes> {
   const item = state.items.find((i) => i.id === itemId);
   if (!item) return fail('Unknown item.');
-  if (item.category !== 'drink' && item.category !== 'supply') return fail('Meals are recorded through meal service.');
+  if (item.category === 'special') return fail('Special meals are served to their preorder passenger from the seat.');
+  const phaseCheck = requirePhase(state, item.category === 'meal' ? 'meals' : 'service');
+  if (!phaseCheck.ok) return phaseCheck;
   if (!Number.isInteger(qty) || qty < 1) return fail('Enter a whole quantity of at least 1.');
   const level = stockLevel(state, itemId);
   if (qty > level.available) return fail(`Only ${level.available} ${item.label.toLowerCase()} available.`);
@@ -147,32 +118,31 @@ export function issueStock(state: OpsState, itemId: string, qty: number, ctx: Ct
 }
 
 export interface MealProgress {
-  passengers: number;
-  served: number;
-  ordered: number;
-  notOrdered: number;
+  /** Main meals recorded as served from the galley (count only). */
+  mainsServed: number;
   specialTotal: number;
   specialServed: number;
 }
 
-export function mealProgress(state: OpsState, manifest: Manifest): MealProgress {
-  const bySeat = new Map(state.orders.map((o) => [o.seatId, o]));
-  let served = 0;
-  let ordered = 0;
-  let notOrdered = 0;
-  for (const p of manifest.passengers) {
-    const o = bySeat.get(p.seatId);
-    if (!o) notOrdered++;
-    else if (o.status === 'served') served++;
-    else ordered++;
-  }
+export function mealProgress(state: OpsState): MealProgress {
+  const mainIds = new Set(state.items.filter((i) => i.category === 'meal').map((i) => i.id));
+  const mainsServed = state.usages
+    .filter((u) => mainIds.has(u.itemId) && !u.reversedAt)
+    .reduce((sum, u) => sum + u.qty, 0);
   const specials = state.orders.filter((o) => o.preorder);
   return {
-    passengers: manifest.passengers.length,
-    served,
-    ordered,
-    notOrdered,
+    mainsServed,
     specialTotal: specials.length,
     specialServed: specials.filter((o) => o.status === 'served').length,
   };
+}
+
+/** Undoes a mistaken galley count (main meals, drinks or supplies). The units return to stock. */
+export function undoIssue(state: OpsState, usageId: string, reason: string, ctx: Ctx): Result<Changes> {
+  const usage = state.usages.find((u) => u.id === usageId);
+  if (!usage || usage.kind !== 'issued') return fail('Entry not found.');
+  if (usage.reversedAt) return fail('This entry was already undone.');
+  const r = reason.trim();
+  if (!r) return fail('Enter a reason.');
+  return ok(put('usages', { ...usage, reversedAt: ctx.now, reversalReason: r }));
 }

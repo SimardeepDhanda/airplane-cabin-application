@@ -100,7 +100,7 @@ const SeatButton = memo(function SeatButton({
       <span className="seat-id">{seat.id}</span>
       {occupied ? (
         <span className="seat-icons" aria-hidden="true">
-          {info.served ? <Icon name="check" size={13} /> : info.order ? <Icon name="meal" size={12} /> : null}
+          {info.served ? <Icon name="check" size={13} /> : null}
           {info.special && <Icon name="star" size={12} />}
           {info.openRequests.length > 0 && <span className="req-pip">{info.openRequests.length}</span>}
           {info.passenger?.assistance && <Icon name="person" size={12} />}
@@ -117,9 +117,8 @@ export function Legend() {
     <ul className="legend" aria-label="Legend">
       <li><span className="lg-seat" /> Occupied</li>
       <li><span className="lg-seat lg-empty" /> Empty</li>
-      <li><span className="lg-seat lg-served"><Icon name="check" size={11} /></span> Meal served</li>
-      <li><Icon name="meal" size={14} /> Meal ordered</li>
       <li><span className="lg-special"><Icon name="star" size={14} /></span> Special meal</li>
+      <li><span className="lg-seat lg-served"><Icon name="check" size={11} /></span> Special meal served</li>
       <li><span className="req-pip">1</span> Open requests</li>
       <li><Icon name="person" size={14} /> Assistance</li>
     </ul>

@@ -1,20 +1,20 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { useNav } from '../../app/nav';
 import { useOps } from '../../app/store';
 import { Icon } from '../../components/Icon';
 import { Modal } from '../../components/Modal';
 import { Badge, EmptyState, formatTime, Segmented } from '../../components/ui';
-import { isFlightClosed } from '../../domain/flight';
-import { adjustStock, allStock, issueStock, mealProgress, serveMeal, type StockLevel } from '../../domain/inventory';
-import { compareSeatIds, ZONES } from '../../domain/layout';
-import type { ZoneId } from '../../domain/types';
+import { isFlightClosed, PHASE_RULES, phaseAllows } from '../../domain/flight';
+import { adjustStock, allStock, issueStock, mealProgress, serveMeal, undoIssue, type StockLevel } from '../../domain/inventory';
+import { compareSeatIds } from '../../domain/layout';
 
 const CATEGORY_LABEL = { meal: 'Main meal', special: 'Special meal', drink: 'Drink', supply: 'Supply' } as const;
 
 export function GalleyView() {
-  const { state, manifest } = useOps();
+  const { state } = useOps();
   const stock = allStock(state);
-  const progress = mealProgress(state, manifest);
+  const progress = mealProgress(state);
+  const phase = state.flight.phase;
   const [dialog, setDialog] = useState<{ kind: 'adjust' | 'issue'; item: StockLevel } | null>(null);
   const closed = isFlightClosed(state);
   const alerts = stock.filter((s) => s.status !== 'ok' && s.item.category !== 'special');
@@ -22,7 +22,7 @@ export function GalleyView() {
   return (
     <div className="split">
       <div className="grow stack">
-        <WaitingList />
+        <SpecialMealsList />
         <section className="card" aria-labelledby="inv-h">
           <div className="card-head">
             <h2 id="inv-h">Galley inventory</h2>
@@ -64,8 +64,16 @@ export function GalleyView() {
                     <td className="actions-cell">
                       {!closed && (
                         <>
-                          {(s.item.category === 'drink' || s.item.category === 'supply') && (
-                            <button type="button" className="btn btn-sm" onClick={() => setDialog({ kind: 'issue', item: s })}>Issue</button>
+                          {s.item.category !== 'special' && (
+                            <button
+                              type="button"
+                              className="btn btn-sm"
+                              disabled={!phaseAllows(phase, s.item.category === 'meal' ? 'meals' : 'service')}
+                              title={phaseAllows(phase, s.item.category === 'meal' ? 'meals' : 'service') ? undefined : PHASE_RULES[s.item.category === 'meal' ? 'meals' : 'service'].blocked}
+                              onClick={() => setDialog({ kind: 'issue', item: s })}
+                            >
+                              {s.item.category === 'meal' ? 'Record served' : 'Issue'}
+                            </button>
                           )}
                           <button type="button" className="btn btn-sm btn-ghost" onClick={() => setDialog({ kind: 'adjust', item: s })}>Adjust</button>
                         </>
@@ -76,16 +84,17 @@ export function GalleyView() {
               </tbody>
             </table>
           </div>
-          <p className="muted small">Reserved units are held for ordered or preordered meals. Special meals can only go to their preorder passengers.</p>
+          <p className="muted small">
+            Main meals, drinks and supplies are recorded as galley counts. Special meals are reserved for their preorder passengers and served from the seat.
+            {!phaseAllows(phase, 'service') && ' Service opens at boarding; meals once in flight.'}
+          </p>
         </section>
       </div>
       <aside className="side-col">
         <section className="card" aria-labelledby="meal-prog-h">
           <h2 id="meal-prog-h">Meal service</h2>
           <dl className="stats">
-            <div><dt>Served</dt><dd>{progress.served}/{progress.passengers}</dd></div>
-            <div><dt>Ordered, waiting</dt><dd>{progress.ordered}</dd></div>
-            <div><dt>No order yet</dt><dd>{progress.notOrdered}</dd></div>
+            <div><dt>Main meals served</dt><dd>{progress.mainsServed}</dd></div>
             <div><dt>Special meals served</dt><dd>{progress.specialServed}/{progress.specialTotal}</dd></div>
           </dl>
         </section>
@@ -97,78 +106,69 @@ export function GalleyView() {
   );
 }
 
-function WaitingList() {
+function SpecialMealsList() {
   const { state, manifest, run } = useOps();
   const { showSeat } = useNav();
   const closed = isFlightClosed(state);
-  const [zone, setZone] = useState<ZoneId | 'all'>('all');
-  const [mode, setMode] = useState<'ordered' | 'none'>('ordered');
+  const mealsOpen = phaseAllows(state.flight.phase, 'meals');
+  const [show, setShow] = useState<'due' | 'all'>('due');
   const labels = new Map(state.items.map((i) => [i.id, i.code ?? i.label]));
+  const rows = state.orders
+    .filter((o) => o.preorder && (show === 'all' || o.status === 'ordered'))
+    .sort((a, b) => compareSeatIds(a.seatId, b.seatId));
+  const due = state.orders.filter((o) => o.preorder && o.status === 'ordered').length;
 
-  const rows = useMemo(() => {
-    const orders = new Map(state.orders.map((o) => [o.seatId, o]));
-    return manifest.passengers
-      .filter((p) => zone === 'all' || manifest.seatById.get(p.seatId)!.zone === zone)
-      .map((p) => ({ p, o: orders.get(p.seatId) }))
-      .filter(({ o }) => (mode === 'ordered' ? o?.status === 'ordered' : !o))
-      .sort((a, b) => compareSeatIds(a.p.seatId, b.p.seatId));
-  }, [state.orders, manifest, zone, mode]);
-
-  const [limit, setLimit] = useState(12);
   return (
-    <section className="card" aria-labelledby="wait-h">
+    <section className="card" aria-labelledby="special-h">
       <div className="card-head">
-        <h2 id="wait-h">Waiting for service</h2>
-        <Segmented label="Waiting list" value={mode} onChange={setMode} options={[{ id: 'ordered', label: 'Ordered' }, { id: 'none', label: 'No order' }]} />
-      </div>
-      <div className="row-gap wrap">
+        <h2 id="special-h">Special meals</h2>
         <Segmented
-          label="Zone"
-          value={zone}
-          onChange={setZone}
-          options={[{ id: 'all', label: 'All zones' }, ...ZONES.map((z) => ({ id: z.id, label: z.label }))]}
+          label="Special meals"
+          value={show}
+          onChange={setShow}
+          options={[{ id: 'due', label: 'Not served', count: due }, { id: 'all', label: 'All', count: state.orders.filter((o) => o.preorder).length }]}
         />
       </div>
+      {!closed && !mealsOpen && due > 0 && <p className="phase-note"><Icon name="alert" size={15} /> {PHASE_RULES.meals.blocked}</p>}
       {rows.length === 0 ? (
-        <EmptyState title={mode === 'ordered' ? 'No orders waiting' : 'Everyone has an order'} />
+        <EmptyState title="All special meals served" />
       ) : (
-        <>
-          <ul className="wait-list">
-            {rows.slice(0, limit).map(({ p, o }) => (
-              <li key={p.id}>
-                <button type="button" className="seat-chip" onClick={() => showSeat(p.seatId)} aria-label={`Show seat ${p.seatId} on map`}>{p.seatId}</button>
-                <span className="grow">{p.name}</span>
-                {p.preorderItemId && <Badge tone="special" icon="star">{labels.get(p.preorderItemId)}</Badge>}
-                {o && !o.preorder && <span className="muted">{labels.get(o.itemId)}</span>}
-                {o && !closed && (
-                  <button type="button" className="btn btn-sm btn-primary" onClick={() => run((s, c) => serveMeal(s, manifest, p.seatId, c), `Served ${p.seatId}`)}>
+        <ul className="wait-list">
+          {rows.map((o) => (
+            <li key={o.id}>
+              <button type="button" className="seat-chip" onClick={() => showSeat(o.seatId)} aria-label={`Show seat ${o.seatId} on map`}>{o.seatId}</button>
+              <span className="grow">{manifest.passengerBySeat.get(o.seatId)?.name}</span>
+              <Badge tone="special" icon="star">{labels.get(o.itemId)}</Badge>
+              {o.status === 'served' ? (
+                <Badge tone="ok" icon="check">Served {formatTime(o.servedAt)}</Badge>
+              ) : (
+                !closed && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    disabled={!mealsOpen}
+                    onClick={() => run((s, c) => serveMeal(s, manifest, o.seatId, c), `Special meal served to ${o.seatId}`)}
+                  >
                     Mark served
                   </button>
-                )}
-                {!o && !closed && (
-                  <button type="button" className="btn btn-sm" onClick={() => showSeat(p.seatId)}>Take order</button>
-                )}
-              </li>
-            ))}
-          </ul>
-          {rows.length > limit && (
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setLimit((l) => l + 24)}>
-              Show more ({rows.length - limit} remaining)
-            </button>
-          )}
-        </>
+                )
+              )}
+            </li>
+          ))}
+        </ul>
       )}
     </section>
   );
 }
 
 function StockLog() {
-  const { state } = useOps();
+  const { state, run } = useOps();
+  const closed = isFlightClosed(state);
   const labels = new Map(state.items.map((i) => [i.id, i.label]));
   const entries = [
-    ...state.adjustments.map((a) => ({ id: a.id, at: a.at, text: `${a.delta > 0 ? '+' : ''}${a.delta} ${labels.get(a.itemId)}`, detail: a.reason, kind: 'Adjustment' })),
-    ...state.usages.filter((u) => u.kind === 'issued').map((u) => ({ id: u.id, at: u.at, text: `${u.qty} ${labels.get(u.itemId)}`, detail: u.seatId ? `Seat ${u.seatId}` : '', kind: 'Issued' })),
-    ...state.usages.filter((u) => u.reversedAt).map((u) => ({ id: `${u.id}-rev`, at: u.reversedAt!, text: `${labels.get(u.itemId)} returned (${u.seatId})`, detail: u.reversalReason ?? '', kind: 'Correction' })),
+    ...state.adjustments.map((a) => ({ id: a.id, at: a.at, text: `${a.delta > 0 ? '+' : ''}${a.delta} ${labels.get(a.itemId)}`, detail: a.reason, kind: 'Adjustment', undoId: undefined as string | undefined })),
+    ...state.usages.filter((u) => u.kind === 'issued' && !u.reversedAt).map((u) => ({ id: u.id, at: u.at, text: `${u.qty} ${labels.get(u.itemId)}`, detail: u.seatId ? `Seat ${u.seatId}` : '', kind: state.items.find((i) => i.id === u.itemId)?.category === 'meal' ? 'Served' : 'Issued', undoId: u.id })),
+    ...state.usages.filter((u) => u.reversedAt).map((u) => ({ id: `${u.id}-rev`, at: u.reversedAt!, text: `${labels.get(u.itemId)} returned${u.seatId ? ` (${u.seatId})` : ''}`, detail: u.reversalReason ?? '', kind: 'Correction', undoId: undefined as string | undefined })),
   ].sort((a, b) => b.at.localeCompare(a.at));
   return (
     <section className="card" aria-labelledby="stocklog-h">
@@ -182,6 +182,11 @@ function StockLog() {
               <span className="muted small">{formatTime(e.at)} · {e.kind}</span>
               <span>{e.text}</span>
               {e.detail && <span className="muted small">{e.detail}</span>}
+              {e.undoId && !closed && (
+                <button type="button" className="link-btn small" onClick={() => run((s, c) => undoIssue(s, e.undoId!, 'Recorded by mistake', c), 'Entry undone')}>
+                  Undo
+                </button>
+              )}
             </li>
           ))}
         </ul>
@@ -244,7 +249,7 @@ function IssueDialog({ level, onClose }: { level: StockLevel; onClose: () => voi
   const [error, setError] = useState<string | null>(null);
   return (
     <Modal
-      title={`Issue ${level.item.label}`}
+      title={level.item.category === 'meal' ? `Record ${level.item.label} served` : `Issue ${level.item.label}`}
       onClose={onClose}
       footer={
         <>
@@ -263,7 +268,7 @@ function IssueDialog({ level, onClose }: { level: StockLevel; onClose: () => voi
               if (!err) onClose();
             }}
           >
-            Record issue
+            {level.item.category === 'meal' ? 'Record served' : 'Record issue'}
           </button>
         </>
       }
@@ -273,10 +278,12 @@ function IssueDialog({ level, onClose }: { level: StockLevel; onClose: () => voi
         <span>Quantity</span>
         <input type="number" inputMode="numeric" min={1} step={1} value={qty} onChange={(e) => setQty(e.target.value)} />
       </label>
-      <label className="field">
-        <span>Seat (optional)</span>
-        <input value={seat} maxLength={4} onChange={(e) => setSeat(e.target.value.toUpperCase())} placeholder="e.g. 31C" />
-      </label>
+      {level.item.category !== 'meal' && (
+        <label className="field">
+          <span>Seat (optional)</span>
+          <input value={seat} maxLength={4} onChange={(e) => setSeat(e.target.value.toUpperCase())} placeholder="e.g. 31C" />
+        </label>
+      )}
       {error && <p className="form-error" role="alert">{error}</p>}
     </Modal>
   );

@@ -6,7 +6,7 @@ import { CabinPage } from '../features/cabin/CabinPage';
 import { ChecksLogsPage } from '../features/checks/ChecksLogsPage';
 import { ServicePage } from '../features/service/ServicePage';
 import { SummaryPage } from '../features/summary/SummaryPage';
-import { Header } from './Header';
+import { Header, PhaseBanner } from './Header';
 import { NavProvider, TABS, useNav } from './nav';
 import { StoreProvider, useStore } from './store';
 
@@ -58,6 +58,7 @@ function StickyTop() {
     <div className="top" ref={ref}>
       <Header />
       <TabBar />
+      <PhaseBanner />
     </div>
   );
 }

@@ -409,3 +409,22 @@ input[type='checkbox'] { width: 22px; height: 22px; accent-color: var(--accent);
 @media (prefers-reduced-motion: reduce) {
   .map-scroll { scroll-behavior: auto; }
 }
+
+/* Phase banner */
+.phase-banner {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: 8px max(16px, env(safe-area-inset-right)) 8px max(16px, env(safe-area-inset-left));
+  border-bottom: 1px solid var(--border); background: var(--info-soft); color: var(--text);
+}
+.phase-banner-text { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; min-width: 0; }
+.phase-banner-text strong { text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.85rem; color: var(--info); }
+.phase-banner-text span { font-size: 0.92rem; }
+.phase-preflight { background: var(--warn-soft); border-bottom-color: var(--warn); }
+.phase-preflight .phase-banner-text strong { color: var(--warn); }
+.phase-in_flight { background: var(--ok-soft); }
+.phase-in_flight .phase-banner-text strong { color: var(--ok); }
+.phase-post_flight { background: var(--surface-2); }
+.phase-post_flight .phase-banner-text strong { color: var(--muted); }
+.phase-note { display: flex; gap: 6px; align-items: flex-start; color: var(--warn); font-size: 0.9rem; margin: 6px 0; }
+.btn-block { width: 100%; justify-content: center; }
+.log-mini .link-btn { justify-self: start; }

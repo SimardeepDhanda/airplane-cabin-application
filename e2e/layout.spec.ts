@@ -12,9 +12,9 @@ test('primary controls are visible and touch-sized', async ({ page }) => {
   const seat = (await page.locator('[data-seat="30A"]').boundingBox())!;
   expect(seat.width).toBeGreaterThanOrEqual(44);
   expect(seat.height).toBeGreaterThanOrEqual(44);
-  await page.locator('[data-seat="30A"]').click();
-  const serve = page.getByRole('button', { name: /Order Chicken/ });
-  await expect(serve).toBeInViewport();
+  await expect(page.getByTestId('phase-banner').getByRole('button', { name: 'Start boarding' })).toBeInViewport();
+  await page.locator('[data-seat="2A"]').click();
+  await expect(page.getByRole('complementary', { name: 'Seat 2A details' }).getByText('Special meal', { exact: true })).toBeInViewport();
   // No horizontal page overflow.
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);

@@ -35,3 +35,9 @@ export function plainSeat(state: OpsState, cabin = 'economy'): string {
 export function emptySeat(): string {
   return manifest.seats.find((s) => !manifest.passengerBySeat.has(s.id))!.id;
 }
+
+/** The seeded scenario moved to a given phase (seed starts in preflight). */
+export function stateIn(phase: OpsState['flight']['phase']): OpsState {
+  const s = freshState();
+  return { ...s, flight: { ...s.flight, phase } };
+}
